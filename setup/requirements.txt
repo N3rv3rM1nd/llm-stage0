@@ -1,0 +1,18 @@
+# Stage 0 依赖（已在 conda env `llm` 中安装）
+#
+# 环境基底由 `conda create -n llm --clone evobrain` 提供：
+#   python 3.10.20
+#   torch 2.5.1+cu124
+#
+# 下面是后续通过 pip（清华 TUNA 源）升级/新增的部分：
+
+transformers==5.17.0
+datasets==5.0.1
+accelerate==1.15.0
+pytest>=8.0
+
+# 注意
+# - transformers 5.x 已移除 `torch_dtype`，改用 `dtype=`。
+# - huggingface.co 在本机不可达，必须设置 HF_ENDPOINT=https://hf-mirror.com
+#   （已写入 env 级 activate.d 脚本）。
+# - 不要在本文件中引入任何会牵连 EEG 环境的依赖。
