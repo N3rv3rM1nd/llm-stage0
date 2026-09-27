@@ -45,8 +45,10 @@ def build_causal_mask(seq_len: int, device=None, dtype=torch.float32) -> torch.T
     注意这是「加性」掩码，取值直接加到 logits 上，不是 0/1 的乘法掩码。
     自检会检查严格上三角是否全为 -inf、其余是否为 0。
     """
+    M = torch.full((seq_len, seq_len), float('-inf'), dtype = dtype, device = device)
+    return torch.triu(M, diagonal=1)
     # TODO(1)
-    raise NotImplementedError("TODO(1): build_causal_mask")
+    # raise NotImplementedError("TODO(1): build_causal_mask")
 
 
 def scaled_dot_product_attention(
@@ -74,6 +76,22 @@ def scaled_dot_product_attention(
       * 掩码为 None 时怎么办
       * 掩码是加还是乘
     """
+    # qk = torch.einsum('BHqd,BHkd->BHqk', q, k)
+    # d = q.shape[-1]
+    # qk_scaled = torch.div(qk, d**0.5)
+    # # qkv_scaled = torch.einsum('BHqk,BHvd->BHqd', qk_scaled, v)
+    # qk_mask = qk_scaled if mask is None else qk_scaled + mask
+    # qk_att = torch.softmax(qk_mask, dim = -1)
+    # qkv_att = torch.einsum('BHqk, BHkd->BHqd', qk_att, v)
+    # return qkv_att
+
+    d_k = q.shape[-1]
+    scale = d_k ** -0.5
+    scores = (q * scale) @ k.transpose(-2, -1)
+    if mask is not None:
+        scores = scores + mask
+    p = torch.softmax(scores, dim=-1)
+    return p @ v
     # TODO(2): 缩放点积打分
     raise NotImplementedError("TODO(2)")
 

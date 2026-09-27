@@ -73,7 +73,7 @@ def main() -> int:
     print_kv("d_head = d_model / H", f"{d_model} / {n_heads} = {d_head}")
     print(f"  note: H is derived from a target d_head, not the other way around "
           f"(H={n_heads} is not a power of two)")
-    print_kv("GQA n_rep = H / G", f"{n_heads} / {n_kv} = {n_rep}")
+    print_kv("GQA n_rep = H / G", f"{n_heads} / {n_kv} = {n_rep}")    #GQA VS MHA: GQA means that several Q tensors share the same kv tensor
     print_kv("q_proj out_features", d_model)
     print_kv("k_proj out_features", n_kv * d_head)
     print_kv("v_proj out_features", n_kv * d_head)
@@ -169,3 +169,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+torch.add()

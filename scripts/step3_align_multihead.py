@@ -37,13 +37,11 @@ from step2_sdpa_exercise import (  # noqa: E402
 
 class ManualMHA(nn.Module):
     """与 nn.MultiheadAttention 参数一一对应的手写实现。"""
-
     def __init__(self, d_model: int, n_heads: int):
         super().__init__()
-        assert d_model % n_heads == 0, "d_model must be divisible by n_heads"
         self.d_model = d_model
         self.n_heads = n_heads
-        self.d_head = d_model // n_heads
+        self.d_heads = d_model // n_heads
         self.W_q = nn.Parameter(torch.empty(d_model, d_model))
         self.W_k = nn.Parameter(torch.empty(d_model, d_model))
         self.W_v = nn.Parameter(torch.empty(d_model, d_model))
@@ -52,40 +50,91 @@ class ManualMHA(nn.Module):
         self.b_k = nn.Parameter(torch.zeros(d_model))
         self.b_v = nn.Parameter(torch.zeros(d_model))
         self.b_o = nn.Parameter(torch.zeros(d_model))
-
     @classmethod
-    def from_torch_mha(cls, mha: nn.MultiheadAttention) -> "ManualMHA":
-        """nn.MultiheadAttention 把 W_q/W_k/W_v 打包成 in_proj_weight，需要 chunk 拆开。"""
+    def from_torch_mha(cls, mha: nn.MultiheadAttention):
         d_model = mha.embed_dim
         n_heads = mha.num_heads
-        m = cls(d_model, n_heads).to(mha.in_proj_weight.device)
-        with torch.no_grad():
-            W_q, W_k, W_v = mha.in_proj_weight.detach().chunk(3, dim=0)
-            b_q, b_k, b_v = mha.in_proj_bias.detach().chunk(3, dim=0)
-            m.W_q.copy_(W_q)
-            m.W_k.copy_(W_k)
-            m.W_v.copy_(W_v)
-            m.b_q.copy_(b_q)
-            m.b_k.copy_(b_k)
-            m.b_v.copy_(b_v)
-            m.W_o.copy_(mha.out_proj.weight.detach())
-            m.b_o.copy_(mha.out_proj.bias.detach())
-        return m
 
-    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None):
+        M = cls(d_model, n_heads).to(mha.in_proj_weight.device)
+        with torch.no_grad():
+            W_q, W_k, W_v = mha.in_proj_weight.chunk(3, dim=0)
+            b_q, b_k, b_v = mha.in_proj_bias.chunk(3, dim=0)
+            M.W_k.copy_(W_k)
+            M.W_q.copy_(W_q)
+            M.W_v.copy_(W_v)
+            M.b_k.copy_(b_k)
+            M.b_q.copy_(b_q)
+            M.b_v.copy_(b_v)
+            M.W_o.copy_(mha.out_proj.weight.detach())
+            M.b_o.copy_(mha.out_proj.bias.detach())
+        return M
+
+    def forward(self, x: torch.tensor, mask: torch.tensor | None = None):
         q = split_heads(F.linear(x, self.W_q, self.b_q), self.n_heads)
         k = split_heads(F.linear(x, self.W_k, self.b_k), self.n_heads)
         v = split_heads(F.linear(x, self.W_v, self.b_v), self.n_heads)
-        out = scaled_dot_product_attention(q, k, v, mask)
-        return F.linear(merge_heads(out), self.W_o, self.b_o)
+        scale_att = scaled_dot_product_attention(q, k, v, mask)
+        return F.linear(merge_heads(scale_att), self.W_o, self.b_o)
 
-    def attention_matrix(self, x: torch.Tensor, mask: torch.Tensor | None = None):
+    def attention_matrix(self, x: torch.tensor, mask: torch.tensor | None = None):
         q = split_heads(F.linear(x, self.W_q, self.b_q), self.n_heads)
         k = split_heads(F.linear(x, self.W_k, self.b_k), self.n_heads)
-        scores = q @ k.transpose(-2, -1) / math.sqrt(self.d_head)
+        scores = (q @ k.transpose(-2, -1)) * (self.d_heads ** -0.5)    
         if mask is not None:
-            scores = scores + mask
+            scores = scores + mask    
         return torch.softmax(scores, dim=-1)
+
+
+
+
+    # def __init__(self, d_model: int, n_heads: int):
+    #     super().__init__()
+    #     assert d_model % n_heads == 0, "d_model must be divisible by n_heads"
+    #     self.d_model = d_model
+    #     self.n_heads = n_heads
+    #     self.d_head = d_model // n_heads
+    #     self.W_q = nn.Parameter(torch.empty(d_model, d_model))
+    #     self.W_k = nn.Parameter(torch.empty(d_model, d_model))
+    #     self.W_v = nn.Parameter(torch.empty(d_model, d_model))
+    #     self.W_o = nn.Parameter(torch.empty(d_model, d_model))
+    #     self.b_q = nn.Parameter(torch.zeros(d_model))
+    #     self.b_k = nn.Parameter(torch.zeros(d_model))
+    #     self.b_v = nn.Parameter(torch.zeros(d_model))
+    #     self.b_o = nn.Parameter(torch.zeros(d_model))
+
+    # @classmethod
+    # def from_torch_mha(cls, mha: nn.MultiheadAttention) -> "ManualMHA":
+    #     """nn.MultiheadAttention 把 W_q/W_k/W_v 打包成 in_proj_weight，需要 chunk 拆开。"""
+    #     d_model = mha.embed_dim
+    #     n_heads = mha.num_heads
+    #     m = cls(d_model, n_heads).to(mha.in_proj_weight.device)
+    #     with torch.no_grad():
+    #         W_q, W_k, W_v = mha.in_proj_weight.detach().chunk(3, dim=0)
+    #         b_q, b_k, b_v = mha.in_proj_bias.detach().chunk(3, dim=0)
+    #         m.W_q.copy_(W_q)
+    #         m.W_k.copy_(W_k)
+    #         m.W_v.copy_(W_v)
+    #         m.b_q.copy_(b_q)
+    #         m.b_k.copy_(b_k)
+    #         m.b_v.copy_(b_v)
+    #         m.W_o.copy_(mha.out_proj.weight.detach())
+    #         m.b_o.copy_(mha.out_proj.bias.detach())
+    #     return m
+
+    # def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None):
+    #     q = split_heads(F.linear(x, self.W_q, self.b_q), self.n_heads)
+    #     k = split_heads(F.linear(x, self.W_k, self.b_k), self.n_heads)
+    #     v = split_heads(F.linear(x, self.W_v, self.b_v), self.n_heads)
+    #     out = scaled_dot_product_attention(q, k, v, mask)
+    #     return F.linear(merge_heads(out), self.W_o, self.b_o)
+
+    # def attention_matrix(self, x: torch.Tensor, mask: torch.Tensor | None = None):
+    #     q = split_heads(F.linear(x, self.W_q, self.b_q), self.n_heads)
+    #     k = split_heads(F.linear(x, self.W_k, self.b_k), self.n_heads)
+    #     scores = q @ k.transpose(-2, -1) / math.sqrt(self.d_head)
+    #     if mask is not None:
+    #         scores = scores + mask
+    #     return torch.softmax(scores, dim=-1)
 
 
 def report(name: str, a: torch.Tensor, b: torch.Tensor, atol: float) -> float:
